@@ -1,0 +1,57 @@
+#define ARDUINOOTA_ENABLE
+
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <WiFiUdp.h>
+#include <ArduinoOTA.h>
+
+const char* ssid = "QORI";
+const char* password = "Padang@2024";
+#define PIN 23
+
+void log(const String& msg) {
+  // Replace with Telnet or other logging if needed
+  Serial.print(msg);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN, OUTPUT);
+  digitalWrite(PIN, LOW);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+  while (WiFi.waitForConnectResult() != WL_CONNECTED) {
+    log("WiFi Failed. Rebooting...\n");
+    delay(5000);
+    ESP.restart();
+  }
+
+  ArduinoOTA
+    .onStart([]() {
+      log("OTA Start\n");
+    })
+    .onEnd([]() {
+      log("OTA End\n");
+    })
+    .onProgress([](unsigned int progress, unsigned int total) {
+      log("OTA Progress: " + String(progress / (total / 100)) + "%\n");
+    })
+    .onError([](ota_error_t error) {
+      log("OTA Error[" + String(error) + "]\n");
+    });
+
+  ArduinoOTA.begin();
+}
+
+void loop() {
+  ArduinoOTA.handle();
+
+  static unsigned long last = 0;
+  static bool state = false;
+  if (millis() - last >= 1000) {
+    last = millis();
+    state = !state;
+    digitalWrite(PIN, state);
+  }
+}

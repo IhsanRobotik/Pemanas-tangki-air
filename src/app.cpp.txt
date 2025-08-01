@@ -1,0 +1,99 @@
+
+
+
+#define BLYNK_TEMPLATE_ID "TMPL6C186Nq6M"
+#define BLYNK_TEMPLATE_NAME "PEMANAS TANGKI AIR"
+#define BLYNK_AUTH_TOKEN "PQa7qmrqja_nOjg3ZzwfIS6HEYWWpd9-"
+
+#include <ESPmDNS.h>
+#include <WiFiUdp.h>
+#include <ArduinoOTA.h>
+
+#include <WiFi.h>
+#include <WiFiClient.h>
+#include <BlynkSimpleEsp32.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+char ssid[] = "QORI";
+char pass[] = "Padang@2024";
+
+#define LED_PIN 23
+#define DS18B20_PIN 22
+
+OneWire oneWire(DS18B20_PIN);
+DallasTemperature sensors(&oneWire);
+double temperature = 0.0;
+
+WiFiServer telnetServer(23);
+WiFiClient telnetClient;
+
+
+
+void log(const String& msg) {
+  if (telnetClient && telnetClient.connected()) {
+    telnetClient.print(msg);
+  }
+}
+
+BLYNK_WRITE(V2) {
+  double receivedValue = param.asDouble();
+  log("Received V2: " + String(receivedValue) + "\n");
+
+  if (receivedValue > 0) {
+    digitalWrite(LED_PIN, HIGH);
+  } else {
+    digitalWrite(LED_PIN, LOW);
+  }
+}
+
+void setup() {
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);
+
+  WiFi.begin(ssid, pass);
+  while (WiFi.status() != WL_CONNECTED) delay(500);
+
+  telnetServer.begin();
+  telnetServer.setNoDelay(true);
+
+  sensors.begin();
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  ArduinoOTA
+  .onStart([]() {
+    log("OTA Start\n");
+  })
+  .onEnd([]() {
+    log("OTA End\n");
+  })
+  .onProgress([](unsigned int progress, unsigned int total) {
+    log("OTA Progress: " + String(progress / (total / 100)) + "%\n");
+  })
+  .onError([](ota_error_t error) {
+    log("OTA Error[" + String(error) + "]\n");
+  });
+
+ArduinoOTA.begin();
+
+}
+
+void loop() {
+  ArduinoOTA.handle();
+
+  Blynk.run();
+
+  if (telnetServer.hasClient()) {
+    if (telnetClient && telnetClient.connected()) telnetClient.stop();
+    telnetClient = telnetServer.available();
+  }
+
+  static unsigned long lastRead = 0;
+  if (millis() - lastRead > 2000) {
+    lastRead = millis();
+    sensors.requestTemperatures();
+    temperature = sensors.getTempCByIndex(0);
+    log("Temperature: " + String(temperature) + "\n");
+    Blynk.virtualWrite(V1, temperature);
+  }
+}

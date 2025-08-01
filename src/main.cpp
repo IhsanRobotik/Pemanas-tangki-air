@@ -12,6 +12,11 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 
+unsigned long tpcCycleTime = 2000; // total TPC cycle time in ms
+unsigned long tpcStartTime = 0;
+unsigned long relayOnTime = 0;
+bool relayState = false;
+
 char ssid[] = "QORI";
 char pass[] = "Padang@2024";
 
@@ -21,16 +26,20 @@ char pass[] = "Padang@2024";
 OneWire oneWire(DS18B20_PIN);
 DallasTemperature sensors(&oneWire);
 double temperature = 0.0;
+double v0_value = 0.0;
 
 WiFiServer telnetServer(23);
 WiFiClient telnetClient;
-
-
 
 void log(const String& msg) {
   if (telnetClient && telnetClient.connected()) {
     telnetClient.print(msg);
   }
+}
+
+BLYNK_WRITE(V0) {
+  v0_value = param.asDouble();
+  log("V0: " + String(v0_value, 6) + "\n");
 }
 
 BLYNK_WRITE(V2) {
@@ -45,7 +54,6 @@ BLYNK_WRITE(V2) {
 }
 
 void setup() {
-
   pinMode(RELAY, OUTPUT);
   digitalWrite(RELAY, LOW);
 
@@ -59,31 +67,25 @@ void setup() {
   Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
 
   ArduinoOTA
-  .onStart([]() {
-    log("OTA Start\n");
-  })
-  .onEnd([]() {
-    log("OTA End\n");
-  })
-  .onProgress([](unsigned int progress, unsigned int total) {
-    log("OTA Progress: " + String(progress / (total / 100)) + "%\n");
-  })
-  .onError([](ota_error_t error) {
-    log("OTA Error[" + String(error) + "]\n");
-  });
+    .onStart([]() {
+      log("OTA Start\n");
+    })
+    .onEnd([]() {
+      log("OTA End\n");
+    })
+    .onProgress([](unsigned int progress, unsigned int total) {
+      log("OTA Progress: " + String(progress / (total / 100)) + "%\n");
+    })
+    .onError([](ota_error_t error) {
+      log("OTA Error[" + String(error) + "]\n");
+    });
 
-ArduinoOTA.begin();
-
+  ArduinoOTA.begin();
 }
 
+
 void loop() {
-  digitalWrite(RELAY, HIGH);
-  delay(1000);
-  digitalWrite(RELAY, LOW);
-  delay(1000);
-
   ArduinoOTA.handle();
-
   Blynk.run();
 
   if (telnetServer.hasClient()) {
@@ -91,6 +93,7 @@ void loop() {
     telnetClient = telnetServer.available();
   }
 
+  // Read temperature every 2 seconds
   static unsigned long lastRead = 0;
   if (millis() - lastRead > 2000) {
     lastRead = millis();
@@ -98,8 +101,26 @@ void loop() {
     temperature = sensors.getTempCByIndex(0);
     log("Temperature: " + String(temperature) + "\n");
     Blynk.virtualWrite(V1, temperature);
+
+    // TPC calculation
+    double error = v0_value - temperature;
+    log("Error: " + String(error) + "\n");
+    log("V0 Value: " + String(v0_value) + "\n");
+    double duty = constrain(error * 100.0 / 5.0, 0.0, 100.0); // scale error to duty % (max at 5°C error)
+    relayOnTime = (unsigned long)(tpcCycleTime * duty / 100.0);
+    tpcStartTime = millis();
+    relayState = true;
+    digitalWrite(RELAY, HIGH);
+  }
+
+  // TPC relay timing
+  if (relayState && (millis() - tpcStartTime > relayOnTime)) {
+    relayState = false;
+    digitalWrite(RELAY, LOW);
   }
 }
+
+
 
 // #include <Arduino.h>
 // #include <WiFi.h>
